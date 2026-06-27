@@ -1,0 +1,21 @@
+# Runtime data — never commit these
+snore_events.db
+snore_config.json
+live_level.json
+clips/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.env
+venv/
+.venv/
+
+# macOS
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
+*.swp

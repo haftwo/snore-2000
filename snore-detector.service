@@ -1,0 +1,16 @@
+[Unit]
+Description=Snore 2000 Detector
+After=network.target sound.target
+
+[Service]
+Type=simple
+User=haf
+WorkingDirectory=/home/haf/snore
+ExecStart=/usr/bin/python3 /home/haf/snore/snore_detector.py
+Restart=on-failure
+RestartSec=5s
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Log — Snore 2000{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Snore Log</h1>
+  <div class="header-actions">
+    <a href="/api/export_csv" class="btn">⬇ Export CSV</a>
+    <span class="muted">{{ total }} events total</span>
+  </div>
+</div>
+
+{% if events %}
+<div class="log-table-wrap">
+<table class="log-table">
+  <thead>
+    <tr>
+      <th>Time</th>
+      <th>Duration</th>
+      <th>Peak dB</th>
+      <th>Volume</th>
+      <th>Audio</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for e in events %}
+    {% set db = e.peak_db %}
+    {% if db >= -20 %}
+      {% set tier = "dot-red" %}
+    {% elif db >= -30 %}
+      {% set tier = "dot-orange" %}
+    {% elif db >= -40 %}
+      {% set tier = "dot-yellow" %}
+    {% else %}
+      {% set tier = "dot-green" %}
+    {% endif %}
+    <tr>
+      <td class="ts">{{ e.timestamp[:19].replace('T',' ') }}</td>
+      <td>{{ "%.1f"|format(e.duration_s) }}s</td>
+      <td>{{ "%.1f"|format(e.peak_db) }} dB</td>
+      <td><span class="vol-dot {{ tier }}"></span></td>
+      <td class="audio-cell">
+        {% if e.clip_path %}
+          <button class="btn btn-sm play-btn"
+                  onclick="togglePlay(this, '/clips/{{ e.clip_path }}')"
+                  title="Play / Stop">▶ Play</button>
+        {% else %}
+          <span class="muted">—</span>
+        {% endif %}
+      </td>
+      <td>
+        <button class="btn btn-sm btn-danger"
+                onclick="deleteEvent({{ e.id }}, this)">✕</button>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<div class="pagination">
+  {% if page > 1 %}
+    <a href="{{ url_for('log', page=page-1) }}" class="btn">← Prev</a>
+  {% endif %}
+  <span class="muted">Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}
+    <a href="{{ url_for('log', page=page+1) }}" class="btn">Next →</a>
+  {% endif %}
+</div>
+
+{% else %}
+<div class="empty-state">No snore events recorded yet.</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentAudio = null;
+let currentBtn = null;
+
+function togglePlay(btn, src) {
+  if (currentAudio && !currentAudio.paused) {
+    currentAudio.pause();
+    currentAudio.currentTime = 0;
+    if (currentBtn) currentBtn.textContent = "▶ Play";
+    if (currentBtn === btn) { currentAudio = null; currentBtn = null; return; }
+  }
+  currentAudio = new Audio(src);
+  currentBtn = btn;
+  btn.textContent = "⏹ Stop";
+  currentAudio.play();
+  currentAudio.onended = () => { btn.textContent = "▶ Play"; currentAudio = null; currentBtn = null; };
+}
+
+async function deleteEvent(id, btn) {
+  if (!confirm("Delete this event and its audio?")) return;
+  const r = await fetch(`/api/delete_event/${id}`, { method: "POST" });
+  const d = await r.json();
+  if (d.ok) btn.closest("tr").remove();
+}
+</script>
+{% endblock %}

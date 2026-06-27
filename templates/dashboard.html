@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Snore 2000{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Dashboard</h1>
+  <button id="pauseBtn" class="btn" onclick="togglePause()">⏸ Pause Recording</button>
+</div>
+
+<div class="card-grid">
+  <div class="card">
+    <div class="card-label">Live Mic Level</div>
+    <div class="meter-wrap">
+      <div class="meter-bar" id="meterBar"></div>
+    </div>
+    <div class="meter-val" id="meterVal">— dB</div>
+  </div>
+
+  <div class="card">
+    <div class="card-label">Detection Threshold</div>
+    <div class="threshold-val" id="thresholdVal">{{ cfg.threshold_db }} dB</div>
+    <input type="range" id="thresholdSlider" min="-60" max="-10" step="1"
+           value="{{ cfg.threshold_db }}" oninput="updateThreshold(this.value)">
+  </div>
+
+  <div class="card">
+    <div class="card-label">Sleep Window</div>
+    <div class="big-val">{{ cfg.sleep_window_start }} – {{ cfg.sleep_window_end }}</div>
+    <div class="sub-val muted">Configure in Admin</div>
+  </div>
+
+  <div class="card">
+    <div class="card-label">Status</div>
+    <div id="statusDot" class="status-dot active"></div>
+    <div id="statusText" class="big-val">Active</div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:1rem">
+  <div class="card-label">Wind-down Sounds</div>
+  <div class="sound-buttons">
+    <button class="btn sound-btn" data-sound="waterfall" onclick="toggleSound('waterfall')">🌊 Waterfall</button>
+    <button class="btn sound-btn" data-sound="birds"     onclick="toggleSound('birds')">🐦 Birds</button>
+    <button class="btn sound-btn" data-sound="campfire"  onclick="toggleSound('campfire')">🔥 Campfire</button>
+  </div>
+  <div class="sound-volume">
+    <label>Volume <input type="range" id="soundVol" min="0" max="1" step="0.05" value="0.5" oninput="setSoundVolume(this.value)"></label>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const THRESHOLD = {{ cfg.threshold_db }};
+let paused = {{ 'true' if cfg.paused else 'false' }};
+let audioCtx = null;
+let activeSounds = {};
+let masterGain = null;
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.5;
+  masterGain.connect(audioCtx.destination);
+}
+
+function makeWaterfall(ctx) {
+  const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.4;
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.loop = true;
+  const filter = ctx.createBiquadFilter();
+  filter.type = "bandpass"; filter.frequency.value = 800; filter.Q.value = 0.5;
+  src.connect(filter);
+  return { src, out: filter };
+}
+
+function makeBirds(ctx) {
+  const osc = ctx.createOscillator();
+  osc.type = "sine"; osc.frequency.value = 1200;
+  const lfo = ctx.createOscillator();
+  lfo.frequency.value = 4;
+  const lfoGain = ctx.createGain();
+  lfoGain.gain.value = 300;
+  lfo.connect(lfoGain); lfoGain.connect(osc.frequency);
+  const g = ctx.createGain(); g.gain.value = 0.08;
+  osc.connect(g); lfo.start();
+  return { src: osc, extras: [lfo], out: g };
+}
+
+function makeCampfire(ctx) {
+  const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.3;
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.loop = true;
+  const filter = ctx.createBiquadFilter();
+  filter.type = "lowpass"; filter.frequency.value = 400;
+  src.connect(filter);
+  return { src, out: filter };
+}
+
+function toggleSound(name) {
+  initAudio();
+  const btn = document.querySelector(`[data-sound="${name}"]`);
+  if (activeSounds[name]) {
+    const s = activeSounds[name];
+    s.src.stop();
+    (s.extras || []).forEach(e => e.stop());
+    delete activeSounds[name];
+    btn.classList.remove("active");
+  } else {
+    const makers = { waterfall: makeWaterfall, birds: makeBirds, campfire: makeCampfire };
+    const sound = makers[name](audioCtx);
+    sound.out.connect(masterGain);
+    sound.src.start();
+    activeSounds[name] = sound;
+    btn.classList.add("active");
+  }
+}
+
+function setSoundVolume(v) {
+  if (masterGain) masterGain.gain.value = parseFloat(v);
+}
+
+async function togglePause() {
+  const r = await fetch("/api/toggle_pause", { method: "POST" });
+  const d = await r.json();
+  paused = d.paused;
+  updatePauseUI();
+}
+
+function updatePauseUI() {
+  const btn = document.getElementById("pauseBtn");
+  const dot = document.getElementById("statusDot");
+  const txt = document.getElementById("statusText");
+  if (paused) {
+    btn.textContent = "▶ Resume Recording";
+    dot.className = "status-dot paused";
+    txt.textContent = "Paused";
+  } else {
+    btn.textContent = "⏸ Pause Recording";
+    dot.className = "status-dot active";
+    txt.textContent = "Active";
+  }
+}
+
+function updateThreshold(v) {
+  document.getElementById("thresholdVal").textContent = v + " dB";
+}
+
+async function pollLevel() {
+  try {
+    const r = await fetch("/api/live_level");
+    const d = await r.json();
+    const db = d.db || -96;
+    const pct = Math.max(0, Math.min(100, ((db + 60) / 50) * 100));
+    const bar = document.getElementById("meterBar");
+    bar.style.width = pct + "%";
+    bar.style.background = db >= THRESHOLD ? "var(--bad)" : "var(--good)";
+    document.getElementById("meterVal").textContent = db.toFixed(1) + " dB";
+  } catch(e) {}
+  setTimeout(pollLevel, 300);
+}
+
+updatePauseUI();
+pollLevel();
+</script>
+{% endblock %}

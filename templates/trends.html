@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Trends — Snore 2000{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>14-Night Trends</h1>
+</div>
+
+{% if stats %}
+{% set counts = stats | map(attribute='count') | list %}
+{% set best = stats | sort(attribute='count') | first %}
+{% set worst = stats | sort(attribute='count') | last %}
+
+<div class="card-grid">
+  <div class="card">
+    <div class="card-label">Best Night</div>
+    <div class="big-val good">{{ best.night }}</div>
+    <div class="sub-val">{{ best.count }} events</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Worst Night</div>
+    <div class="big-val bad">{{ worst.night }}</div>
+    <div class="sub-val">{{ worst.count }} events</div>
+  </div>
+  <div class="card">
+    <div class="card-label">14-Night Total</div>
+    <div class="big-val">{{ counts | sum }}</div>
+    <div class="sub-val">events</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Avg per Night</div>
+    <div class="big-val">{{ "%.1f" | format((counts | sum) / (counts | length)) }}</div>
+    <div class="sub-val">events</div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:1rem">
+  <canvas id="trendsChart" height="120"></canvas>
+</div>
+
+{% else %}
+<div class="empty-state">Not enough data yet — need at least one night of events.</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if stats %}
+<script src="{{ url_for('static', filename='chart.min.js') }}?v={{ version }}"></script>
+<script>
+const labels = {{ stats | map(attribute='night') | list | tojson }};
+const counts = {{ stats | map(attribute='count') | list | tojson }};
+
+// 7-night rolling average
+const rolling = counts.map((_, i) => {
+  const slice = counts.slice(Math.max(0, i - 6), i + 1);
+  return (slice.reduce((a, b) => a + b, 0) / slice.length).toFixed(1);
+});
+
+new Chart(document.getElementById("trendsChart"), {
+  type: "bar",
+  data: {
+    labels,
+    datasets: [
+      {
+        label: "Events per night",
+        data: counts,
+        backgroundColor: "rgba(99,179,237,0.5)",
+        borderColor: "rgba(99,179,237,1)",
+        borderWidth: 1
+      },
+      {
+        label: "7-night rolling avg",
+        data: rolling,
+        type: "line",
+        borderColor: "rgba(252,176,64,1)",
+        backgroundColor: "transparent",
+        pointRadius: 3,
+        tension: 0.3
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: { legend: { labels: { color: "#ccc" } } },
+    scales: {
+      x: { ticks: { color: "#aaa" }, grid: { color: "#333" } },
+      y: { beginAtZero: true, ticks: { color: "#aaa" }, grid: { color: "#333" } }
+    }
+  }
+});
+</script>
+{% endif %}
+{% endblock %}
